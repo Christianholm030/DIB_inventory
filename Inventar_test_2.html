@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kiosk — Inventarliste (med tabs, CSV & JSON)</title>
+  <style>
+    :root {
+      --bg:#0b0f14; --panel:#121821; --muted:#1b2431; --text:#e9eef7; --sub:#b8c3d6; --accent:#6aa0ff;
+      --ok:#3fbf76; --warn:#ffb454; --danger:#ff6b6b;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,#0b0f14,#0f1520);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial}
+    header{padding:20px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:rgba(0,0,0,.25);backdrop-filter: blur(8px);position:sticky;top:0;z-index:2}
+    h1{margin:0;font-size:20px;font-weight:700;letter-spacing:.2px}
+    .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .btn{appearance:none;border:1px solid transparent;background:var(--muted);color:var(--text);padding:10px 12px;border-radius:12px;cursor:pointer;font-weight:600}
+    .btn:hover{border-color:#2a3446}
+    .btn.primary{background:var(--accent);color:#081221}
+    .btn.ghost{background:transparent;border-color:#2a3446}
+    .btn.danger{background:transparent;border-color:var(--danger);color:var(--danger)}
+    input[type="text"], input[type="url"], input[type="number"], input[type="file"], select{background:#0f1520;border:1px solid #2a3446;color:var(--text);padding:10px 12px;border-radius:10px;min-width:160px}
+    .tabs{display:flex;gap:8px;flex-wrap:wrap}
+    .tab{padding:8px 12px;border-radius:999px;border:1px solid #2a3446;cursor:pointer;background:#0f1520;color:var(--sub);font-weight:600}
+    .tab.active{background:var(--accent);color:#071021;border-color:transparent}
+    main{padding:20px;max-width:1200px;margin:0 auto}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+    .card{background:var(--panel);border:1px solid #222c3b;border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+    .thumb{aspect-ratio:16/10;background:#0d1320;display:block}
+    .meta{padding:12px}
+    .name{font-weight:700;margin:0 0 6px}
+    .cat{display:inline-block;font-size:12px;color:#9fb0c9;border:1px solid #2a3446;border-radius:999px;padding:2px 8px;margin-bottom:8px}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+    .pill{font-size:12px;padding:4px 8px;border-radius:999px;background:#0f1520;border:1px solid #2a3446;color:#c9d5ea}
+    .actions{display:flex;gap:6px;flex-wrap:wrap}
+    .qty{display:inline-flex;align-items:center;gap:6px}
+    .qty button{padding:6px 10px;border-radius:10px;border:1px solid #2a3446;background:#0f1520;color:var(--text);cursor:pointer}
+    .qty button:hover{border-color:#3a4760}
+    .qty .val{padding:4px 8px;border-radius:8px;background:#0f1520;border:1px solid #2a3446;cursor:pointer}
+    .empty{opacity:.8;border:1px dashed #2a3446;padding:16px;border-radius:12px;text-align:center;margin-top:12px}
+    details{background:#0f1520;border:1px solid #2a3446;border-radius:12px;padding:8px 12px}
+    summary{cursor:pointer;font-weight:700;margin:4px 0}
+    .footer{opacity:.7;font-size:12px;margin-top:18px}
+    .badge{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #2a3446;border-radius:10px;background:#0f1520}
+    .list{display:flex;flex-direction:column;gap:8px}
+    .list-item{display:flex;justify-content:space-between;gap:12px;align-items:center;background:#0f1520;border:1px solid #2a3446;border-radius:10px;padding:8px 10px}
+    .hidden{display:none}
+    .hint{font-size:12px;color:#9fb0c9}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Inventarliste (kiosk)</h1>
+    <div class="controls">
+      <label class="badge" title="Upload CSV med salgsdata">
+        <span>Upload CSV</span>
+        <input id="csvInput" type="file" accept=".csv,text/csv">
+      </label>
+      <label class="badge" title="Når markeret, fratrækkes solgte antal fra lager ved upload">
+        <input id="cbDeduct" type="checkbox" checked />
+        <span>Træk salg fra lager ved upload</span>
+      </label>
+      <label class="badge" title="Importér varer (JSON)">
+        <span>Importér varer (JSON)</span>
+        <input id="jsonInput" type="file" accept="application/json">
+      </label>
+      <button class="btn" id="exportJSON">Eksportér varer (JSON)</button>
+      <button class="btn ghost" id="downloadTemplate">Hent CSV-skabelon</button>
+      <button class="btn" id="resetSales" title="Nulstil 'Solgt' tal">Nulstil solgt</button>
+      <details>
+        <summary>Tilføj vare</summary>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <input id="newName" type="text" placeholder="Varenavn" />
+          <select id="newCat">
+            <option>Sodavand & Drikke</option>
+            <option>Slik</option>
+            <option>Chokolade & Barer</option>
+            <option>Chips & Snacks</option>
+            <option>Popcorn</option>
+            <option>Phantom (udstyr)</option>
+            <option>Mad & Kaffen</option>
+            <option>Service & Andet</option>
+            <option>Pladsen</option>
+            <option>Rengøring</option>
+          </select>
+          <input id="newImg" type="url" placeholder="Billede-URL (valgfrit)" />
+          <input id="newStock" type="number" step="0.25" min="0" placeholder="Startlager (fx 1.5)" />
+          <input id="newUnit" type="text" placeholder="Enhed (stk, kasser, liter…)" />
+          <input id="newStep" type="number" step="0.25" min="0.25" placeholder="Trin (fx 0.25 for kasser)" />
+          <button class="btn primary" id="addItem">Tilføj</button>
+        </div>
+        <div class="hint" style="margin-top:6px">Du kan altid ændre lager senere med +/- eller ved at klikke på tallet.</div>
+      </details>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs" id="tabs"></div>
+
+    <div class="grid" id="cards"></div>
+
+    <section id="unmatchedSection" class="hidden" style="margin-top:22px">
+      <h3>Ikke matchede varer fra CSV</h3>
+      <div class="list" id="unmatchedList"></div>
+      <p class="footer">Tip: Klik “Tilføj” ud for en vare for at oprette den i inventarlisten. Derefter kan du uploade CSV igen.</p>
+    </section>
+
+    <section style="margin-top:22px">
+      <details>
+        <summary>CSV-format</summary>
+        <div class="footer">
+          Forventet header (semikolon):<br>
+          <code>Dato;Varenr;Varenavn;Kategori;AntalSolgt;NettoOms;Moms;BruttoOms</code>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    /************ Util ************/
+    const $ = (sel) => document.querySelector(sel);
+    const tabsEl = $('#tabs'), cardsEl = $('#cards');
+    const csvInput = $('#csvInput');
+    const jsonInput = $('#jsonInput');
+    const exportJSONBtn = $('#exportJSON');
+    const resetSalesBtn = $('#resetSales');
+    const addItemBtn = $('#addItem');
+    const downloadTplBtn = $('#downloadTemplate');
+    const unmatchedSection = $('#unmatchedSection');
+    const unmatchedList = $('#unmatchedList');
+    const cbDeduct = $('#cbDeduct');
+
+    const CATS = ["Alle","Sodavand & Drikke","Slik","Chokolade & Barer","Chips & Snacks","Popcorn","Phantom (udstyr)","Mad & Kaffen","Service & Andet","Pladsen","Rengøring"];
+    let activeCat = "Alle";
+
+    // default shows a few core items; import JSON to load hele manglerlisten
+    const defaultItems = [
+      { id: id(), name: "Pepsi Max 0,5L", cat: "Sodavand & Drikke", img: "", sold: 0, stock: 0, unit: "stk", step: 1 },
+      { id: id(), name: "Lille popcorn", cat: "Popcorn", img: "", sold: 0, stock: 0, unit: "stk", step: 1 },
+      { id: id(), name: "Mellem popcorn", cat: "Popcorn", img: "", sold: 0, stock: 0, unit: "stk", step: 1 },
+      { id: id(), name: "Stor popcorn", cat: "Popcorn", img: "", sold: 0, stock: 0, unit: "stk", step: 1 },
+      { id: id(), name: "Haribo Guldbamser", cat: "Slik", img: "", sold: 0, stock: 0, unit: "poser", step: 1 },
+    ];
+
+    function id(){ return Math.random().toString(36).slice(2,9); }
+
+    function save(items){ localStorage.setItem('inv_items_v2', JSON.stringify(items)); }
+    function load(){
+      const arr = JSON.parse(localStorage.getItem('inv_items_v2') || 'null') || defaultItems;
+      return arr.map(x=>({ sold:0, stock:0, unit:'', step:1, img:'', ...x }));
+    }
+
+    function normalizeName(s){
+      return (s||"")
+        .normalize('NFD').replace(/[\u0300-\u036f]/g,'')  // strip diacritics
+        .toLowerCase()
+        .replace(/[,.;:/()\-]/g,' ')
+        .replace(/\d+[.,]?\d*\s*[a-zæøå]*\b/g,' ') // remove size/vol units like 0,5l, 500ml
+        .replace(/\s+/g,' ')
+        .trim();
+    }
+
+    // Map CSV varenavne til vores kanoniske navne
+    function aliasToCanonical(vname){
+      const n = normalizeName(vname);
+      if (n.includes('pepsi max')) return 'Pepsi Max 0,5L';
+      if (n.includes('guldbams') || n.includes('haribo goldbears')) return 'Haribo Guldbamser';
+      if (n.includes('lille popcorn')) return 'Lille popcorn';
+      if (n.includes('mellem popcorn')) return 'Mellem popcorn';
+      if (n.includes('stor popcorn')) return 'Stor popcorn';
+      if (n.includes('popcorn')) return 'Mellem popcorn'; // fallback
+      return null;
+    }
+
+    function catEmoji(cat){
+      if (cat.includes('Sodavand')) return '🥤';
+      if (cat.includes('Popcorn')) return '🍿';
+      if (cat.includes('Slik')) return '🍬';
+      if (cat.includes('Barer')) return '🍫';
+      if (cat.includes('Chips')) return '🥔';
+      if (cat.includes('Mad')) return '🥪';
+      if (cat.includes('Phantom')) return '🧰';
+      if (cat.includes('Service')) return '🧻';
+      if (cat.includes('Pladsen')) return '🧺';
+      if (cat.includes('Rengøring')) return '🧴';
+      return '📦';
+    }
+
+    function placeholderSVG(text, emoji){
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='640' height='400'>
+        <defs>
+          <linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+            <stop offset='0%' stop-color='#0f1a2a'/>
+            <stop offset='100%' stop-color='#1b2b45'/>
+          </linearGradient>
+        </defs>
+        <rect width='100%' height='100%' fill='url(#g)'/>
+        <text x='50%' y='48%' dominant-baseline='middle' text-anchor='middle'
+          font-family='system-ui' font-size='90' fill='#cfe1ff' opacity='0.9'>${emoji}</text>
+        <text x='50%' y='75%' dominant-baseline='middle' text-anchor='middle'
+          font-family='system-ui' font-size='28' fill='#cfe1ff' opacity='0.9'>${text}</text>
+      </svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    function render(){
+      const items = load();
+      renderTabs();
+      renderCards(items);
+    }
+
+    function renderTabs(){
+      tabsEl.innerHTML = '';
+      CATS.forEach(cat=>{
+        const b=document.createElement('button');
+        b.className='tab'+(activeCat===cat?' active':'');
+        b.textContent=cat;
+        b.onclick=()=>{ activeCat=cat; render(); };
+        tabsEl.appendChild(b);
+      });
+    }
+
+    function renderCards(items){
+      cardsEl.innerHTML='';
+      const filtered = items.filter(it => activeCat==='Alle' ? true : it.cat===activeCat);
+      if(!filtered.length){
+        const div=document.createElement('div');
+        div.className='empty';
+        div.textContent='Ingen varer i denne kategori endnu.';
+        cardsEl.appendChild(div);
+        return;
+      }
+      filtered.forEach(it=>{
+        const card=document.createElement('div'); card.className='card';
+        const img=document.createElement('img'); img.className='thumb';
+        img.src = it.img || placeholderSVG(it.name, catEmoji(it.cat));
+        img.alt = it.name;
+        const meta=document.createElement('div'); meta.className='meta';
+
+        const name=document.createElement('div'); name.className='name'; name.textContent=it.name;
+        const cat=document.createElement('span'); cat.className='cat'; cat.textContent=it.cat;
+
+        // Lager-række
+        const rowStock=document.createElement('div'); rowStock.className='row';
+        const leftStock=document.createElement('div'); leftStock.className='qty';
+        const minus=document.createElement('button'); minus.textContent='–';
+        const val=document.createElement('span'); val.className='val'; val.title='Klik for at redigere';
+        const stockText = (it.stock ?? 0).toString().replace('.', ',');
+        const unitText = it.unit ? ` ${it.unit}` : '';
+        val.textContent = `På lager: ${stockText}${unitText}`;
+        const plus=document.createElement('button'); plus.textContent='+';
+
+        minus.onclick = ()=> adjustStock(it, -1*(it.step||1));
+        plus.onclick = ()=> adjustStock(it, +1*(it.step||1));
+        val.onclick = ()=>{
+          const cur = Number(it.stock||0);
+          const n = prompt(`Indstil lager for "${it.name}" (${it.unit||'stk'})`, String(cur));
+          if(n===null) return;
+          const v = Math.max(0, Number(n.replace(',','.')));
+          if(Number.isFinite(v)){ it.stock = v; upsert(it); render(); }
+        };
+
+        leftStock.appendChild(minus); leftStock.appendChild(val); leftStock.appendChild(plus);
+
+        const rightStock=document.createElement('div'); rightStock.className='pill';
+        rightStock.textContent = `Solgt (periode): ${it.sold ?? 0}`;
+        rowStock.appendChild(leftStock); rowStock.appendChild(rightStock);
+
+        // Handlinger
+        const rowActions=document.createElement('div'); rowActions.className='row';
+        const actions=document.createElement('div'); actions.className='actions';
+        const btnImg=document.createElement('button'); btnImg.className='btn ghost'; btnImg.textContent='Skift billede';
+        btnImg.onclick=()=>{
+          const url=prompt('Indsæt billede-URL (tom for placeholder):', it.img||'');
+          if(url!==null){
+            it.img = url.trim();
+            upsert(it);
+            render();
+          }
+        };
+        const btnEditUnit=document.createElement('button'); btnEditUnit.className='btn ghost'; btnEditUnit.textContent='Enhed/trin';
+        btnEditUnit.onclick=()=>{
+          const newUnit = prompt('Enhed (fx "kasser", "stk", "liter")', it.unit||'');
+          if(newUnit===null) return;
+          const newStep = prompt('Trin pr. klik (fx 0.25 for kasser)', String(it.step||1));
+          if(newStep===null) return;
+          const step = Math.max(0.01, Number(newStep.replace(',','.')));
+          it.unit = newUnit.trim();
+          it.step = Number.isFinite(step) ? step : 1;
+          upsert(it); render();
+        };
+
+        const btnDel=document.createElement('button'); btnDel.className='btn danger'; btnDel.textContent='Fjern';
+        btnDel.onclick=()=>{
+          if(confirm(`Fjern ${it.name}?`)){
+            removeItem(it.id);
+            render();
+          }
+        };
+
+        actions.appendChild(btnImg);
+        actions.appendChild(btnEditUnit);
+        actions.appendChild(btnDel);
+        rowActions.appendChild(document.createElement('div')); // spacer
+        rowActions.appendChild(actions);
+
+        meta.appendChild(name); meta.appendChild(cat);
+        meta.appendChild(rowStock);
+        meta.appendChild(rowActions);
+
+        card.appendChild(img); card.appendChild(meta);
+        cardsEl.appendChild(card);
+      });
+    }
+
+    function adjustStock(item, delta){
+      const v = Math.max(0, +( (item.stock||0) + delta ).toFixed(3));
+      item.stock = v;
+      upsert(item);
+      render();
+    }
+
+    function upsert(item){
+      const items = load();
+      const idx = items.findIndex(x=>x.id===item.id);
+      if(idx>-1) items[idx]=item; else items.push(item);
+      save(items);
+    }
+
+    function removeItem(id){
+      const items = load().filter(x=>x.id!==id);
+      save(items);
+    }
+
+    /************ Add item ************/
+    addItemBtn.addEventListener('click', ()=>{
+      const name = $('#newName').value.trim();
+      const cat = $('#newCat').value;
+      const img = $('#newImg').value.trim();
+      const stock = Math.max(0, Number(($('#newStock').value||'0').replace(',','.')));
+      const unit = $('#newUnit').value.trim();
+      const step = Math.max(0.01, Number(($('#newStep').value|| (unit.startsWith('kasse')?'0.25':'1')).replace(',','.')));
+      if(!name){ alert('Angiv et varenavn.'); return; }
+      const items = load();
+      if(items.some(x=>normalizeName(x.name)===normalizeName(name))){
+        alert('Varen findes allerede.');
+        return;
+      }
+      items.push({ id:id(), name, cat, img, sold:0, stock, unit, step });
+      save(items);
+      $('#newName').value=''; $('#newImg').value=''; $('#newStock').value=''; $('#newUnit').value=''; $('#newStep').value='';
+      activeCat = cat;
+      render();
+    });
+
+    /************ Reset sold ************/
+    resetSalesBtn.addEventListener('click', ()=>{
+      if(!confirm('Nulstil “Solgt (periode)” for alle varer?')) return;
+      const items=load().map(x=>({...x, sold:0}));
+      save(items); render();
+    });
+
+    /************ CSV upload ************/
+    const CSV_HEADER = ["dato","varenr","varenavn","kategori","antalsolgt","nettooms","moms","bruttooms"];
+    csvInput.addEventListener('change', async (e)=>{
+      const file = e.target.files?.[0];
+      if(!file) return;
+      const text = await file.text(); // forventer UTF-8
+      applyCSV(text, cbDeduct.checked);
+      csvInput.value = '';
+    });
+
+    function parseCSV(text){
+      // enkel semikolon-parser med citat-håndtering
+      const lines = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n').filter(l=>l.trim().length);
+      const rows = [];
+      for(const line of lines){
+        const out=[]; let cur=''; let inQ=false;
+        for(let i=0;i<line.length;i++){
+          const ch=line[i];
+          if(ch === '\"'){ inQ = !inQ; continue; }
+          if(ch === ';' && !inQ){ out.push(cur); cur=''; continue; }
+          cur += ch;
+        }
+        out.push(cur);
+        rows.push(out);
+      }
+      return rows;
+    }
+
+    function applyCSV(csvText, deductFromStock){
+      const rows = parseCSV(csvText);
+      if(!rows.length){ alert('CSV er tom.'); return; }
+
+      // header check
+      const header = rows[0].map(h=>h.trim().toLowerCase());
+      const ok = CSV_HEADER.every((h,i)=>header[i]===h);
+      if(!ok){
+        if(!confirm('Header matcher ikke forventet format. Fortsæt alligevel?')) return;
+      }
+
+      // summer AntalSolgt pr. varenavn
+      const sums = new Map(); // key: CSV varenavn
+      for(let i=1;i<rows.length;i++){
+        const r = rows[i];
+        if(r.length < 5) continue;
+        const name = (r[2]||'').trim();
+        const antalStr = (r[4]||'0').trim().replace('.','').replace(',','.');
+        const antal = Number(antalStr);
+        if(!name || !Number.isFinite(antal)) continue;
+        sums.set(name, (sums.get(name) || 0) + antal);
+      }
+
+      // map til vores varer
+      const items = load().map(x=>({...x}));
+      const unmatched = [];
+
+      for(const [csvName, soldQty] of sums){
+        const canonical = aliasToCanonical(csvName) || csvName;
+        const idx = items.findIndex(x => normalizeName(x.name) === normalizeName(canonical));
+        if(idx > -1){
+          items[idx].sold = (items[idx].sold || 0) + soldQty;
+          if(deductFromStock){
+            items[idx].stock = Math.max(0, +( (items[idx].stock || 0) - soldQty ).toFixed(3));
+          }
+        }else{
+          unmatched.push({ name: csvName, sold: soldQty });
+        }
+      }
+
+      save(items);
+      render();
+      renderUnmatched(unmatched);
+    }
+
+    function renderUnmatched(arr){
+      unmatchedList.innerHTML = '';
+      if(!arr.length){ unmatchedSection.classList.add('hidden'); return; }
+      unmatchedSection.classList.remove('hidden');
+      arr.forEach(u=>{
+        const row=document.createElement('div'); row.className='list-item';
+        const left=document.createElement('div');
+        left.innerHTML = `<strong>${u.name}</strong><br><span style="opacity:.8">Solgt (periode): ${u.sold}</span>`;
+        const right=document.createElement('div'); right.style.display='flex'; right.style.gap='6px';
+        const sel=document.createElement('select');
+        ["Sodavand & Drikke","Slik","Chokolade & Barer","Chips & Snacks","Popcorn","Phantom (udstyr)","Mad & Kaffen","Service & Andet","Pladsen","Rengøring"].forEach(c=>{ const o=document.createElement('option'); o.textContent=c; sel.appendChild(o); });
+        const unit=document.createElement('input'); unit.type='text'; unit.placeholder='Enhed (fx stk)'; unit.style.width='120px';
+        const step=document.createElement('input'); step.type='number'; step.step='0.25'; step.min='0.01'; step.placeholder='Trin'; step.style.width='100px';
+        const btn=document.createElement('button'); btn.className='btn primary'; btn.textContent='Tilføj';
+        btn.onclick=()=>{
+          const items=load();
+          const stepVal = Math.max(0.01, Number((step.value||'1').replace(',','.')));
+          items.push({ id:id(), name:u.name, cat:sel.value, img:'', sold:u.sold, stock:0, unit:unit.value.trim()||'stk', step:stepVal });
+          save(items); render();
+          row.remove();
+          if(!unmatchedList.children.length) unmatchedSection.classList.add('hidden');
+        };
+        right.appendChild(sel); right.appendChild(unit); right.appendChild(step); right.appendChild(btn);
+        row.appendChild(left); row.appendChild(right);
+        unmatchedList.appendChild(row);
+      });
+    }
+
+    /************ JSON import/export ************/
+    jsonInput.addEventListener('change', async (e)=>{
+      const file = e.target.files?.[0];
+      if(!file) return;
+      try{
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if(!Array.isArray(data.items)) throw new Error('Forventer et objekt med "items":[...]');
+        // minimal normalization
+        const items = data.items.map(x=>({ sold:0, stock:0, unit:'', step:1, img:'', ...x, id: x.id || id() }));
+        save(items);
+        alert(`Importeret ${items.length} varer.`);
+        render();
+      }catch(err){
+        alert('Kunne ikke importere JSON: ' + err.message);
+      }finally{
+        jsonInput.value='';
+      }
+    });
+
+    exportJSONBtn.addEventListener('click', ()=>{
+      const data = { items: load() };
+      const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json;charset=utf-8'});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='inventar_export.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    /************ Download CSV skabelon ************/
+    downloadTplBtn.addEventListener('click', ()=>{
+      const tpl = [
+        'Dato;Varenr;Varenavn;Kategori;AntalSolgt;NettoOms;Moms;BruttoOms',
+        '2025-08-01;P001;Lille popcorn;Snacks;8;240,00;60,00;300,00',
+        '2025-08-01;D021;Pepsi Max 0,5L;Sodavand;5;76,00;19,00;95,00'
+      ].join('\\n');
+      const blob = new Blob([tpl], {type:'text/csv;charset=utf-8'});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='kiosk_eksempel.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // init
+    render();
+    renderUnmatched([]);
+  </script>
+</body>
+</html>
